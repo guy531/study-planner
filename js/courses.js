@@ -186,7 +186,9 @@ function priorCheck(n, i) {
   if (!c || !c.priorCredits) return null;
   const order = new Map(state.done.map((x) => [x, -1]));
   state.semesters.slice(0, i).forEach((list, k) => list.forEach((x) => order.set(x, k)));
-  const got = priorCreditsIn([...withoutBackground(takenBefore(i, n))], c.priorField, order);
+  // the seminar papers written before it give credits too (m06: 14298 after 40 credits)
+  const papers = typeof paperGroup === "function" && paperGroup() ? (state.papers || []).filter((x) => canPaper(x) && order.has(x)).length * paperCredits() : 0;
+  const got = priorCreditsIn([...withoutBackground(takenBefore(i, n))], c.priorField, order) + (inField({ affiliation: [] }, c.priorField) ? papers : 0);
   return { got, need: c.priorCredits, field: c.priorField, short: got < c.priorCredits };
 }
 
@@ -200,6 +202,17 @@ function findProblems() {
       const c = condsAt(n, i);
       if (!c) return;
       const have = takenBefore(i, null, n);
+      // a course of the bachelor's degree in a master's program (m06's ד): its conditions are about a bachelor's
+      // degree the tool does not see (36 credits, introductory courses), so they are a gray note to check, not a
+      // problem (2026-11-26; an inference)
+      if (isMaster() && bachelorCourse(n)) {
+        const prior = priorCheck(n, i);
+        const open = CONDITIONS.some((cond) => c[cond.key] && !satisfied(c[cond.key], have)) || (prior && prior.short);
+        if (open) found.push({ n, i, semester: ids[i], key: "bachelor", level: "info", tag: T("תנאים מהתואר הראשון"), label: T("תנאי קבלה"),
+          have, parts: [], missing: new Set(), choices: [],
+          text: T("לקורס מהתואר הראשון יש תנאי קבלה (נ\"ז וקורסים קודמים) שהכלי לא יכול לבדוק מול התואר הראשון שלך. כדאי לבדוק אותם, או לשאול יועץ.") });
+        return;
+      }
       CONDITIONS.forEach((cond) => {
         const expr = c[cond.key];
         if (!expr || satisfied(expr, have)) return;
@@ -221,7 +234,7 @@ function findProblems() {
       }
     });
   });
-  return found;
+  return isMaster() ? [...found, ...programProblems()] : found;
 }
 
 // the latest place a prerequisite can go, for the note in the tree

@@ -95,7 +95,8 @@ function courseName(n) {
 // the credits of a course by level: opening, regular and advanced (guy, 2026-11-04: some programs count opening
 // credits, KS and M8). A course without a known level (no catalog page) shows its credits only
 function levelParts(c) {
-  if (!c || !c.credits || !c.level) return null;
+  // a course of a master's degree has no such parts: "3 נ"ז" (m06)
+  if (!c || !c.credits || !c.level || /תואר שני/.test(c.level)) return null;
   const opening = c.level === "פתיחה" ? c.credits : c.opening || 0;
   const advanced = c.level === "מתקדמת" ? c.credits : c.advanced || 0;
   return { opening, regular: Math.max(0, c.credits - opening - advanced), advanced };
@@ -277,6 +278,13 @@ function chip(n, context) {
   // a broadening course this program allows beyond the shared list (guy, 2026-11-04: 22006 in 15, OJ, OH)
   if (context !== "outside" && programBroadening(n)) tags.push(el("span", { class: "tag own-broadening", title: T("קורס שהתכנית שלך מתירה במקום קורס מרחיב-דעת, מעבר לרשימה הכללית"), text: T("מרחיב-דעת ייחודי לתכנית") }));
   if (c && c.notYet) tags.push(el("span", { class: "tag gone", title: T("קורס חדש, שעוד לא נפתח באף סמסטר"), text: T("עוד לא מוצע") }));
+  // registering needs an advisor's approval (m06: 10855, and any course from outside the lists in section ד)
+  if (needsAdvisor(n)) tags.push(el("span", { class: "tag advisor", title: T("ההרשמה לקורס בתכנית שלך מחייבת אישור של יועץ אקדמי"), text: T("דרוש אישור יועץ") }));
+  // a seminar paper in this course (m06): a box on the card in a semester or in "done", for a course of the papers'
+  // group whose page says a paper can be written in it (guy, 2026-11-26)
+  const paperBox = (typeof context === "number" || context === "done") && canPaper(n)
+    ? el("label", { class: "paper-box" }, el("input", { type: "checkbox", "data-paper": n, checked: (state.papers || []).includes(n) }), T("עבודה סמינריונית"))
+    : null;
   const skills = context === "done" || (c && c.offered === false) ? [] : missingSkills(n);
   if (skills.length) tags.push(el("span", { class: "tag need", title: T("סמנו למעלה כשתעמדו בדרישה"), text: skillsTag(skills) }));
   if (typeof context === "number" && c && c.semesters.length) {
@@ -299,7 +307,7 @@ function chip(n, context) {
     // numbers inside the tag looked odd)
     own.forEach((p) => tags.push(el("span", { class: `tag ${p.level}`, text: p.tag })));
     // the side stripe is for real problems only, not for knowledge taken in parallel
-    if (own.some((p) => p.level !== "soft")) node.classList.add(own.some((p) => p.level === "bad") ? "prob-bad" : "prob-warn");
+    if (own.some((p) => p.level !== "soft" && p.level !== "info")) node.classList.add(own.some((p) => p.level === "bad") ? "prob-bad" : "prob-warn");
     const cv = condsAt(n, context);
     if (!own.length && cv && (cv.admission || cv.required || cv.recommended || cv.priorCredits)) {
       tags.push(el("button", { type: "button", class: "link cond-link", "data-cond": `${n}|${context}`, text: T("תנאים") }));
@@ -309,6 +317,12 @@ function chip(n, context) {
       const same = new Set([...p.have, ...state.semesters[context]]);
       const open = p.parts.filter((e) => !satisfied(e, p.have));
       const missing = fewCourses((p.level === "soft" ? open : open.filter((e) => !satisfied(e, same))).map(shortPart));
+      // a problem with its own words (m06: the rules of a master's program, and the conditions of a bachelor's course)
+      if (p.text) {
+        notes.push(el("div", { class: `why ${p.level}` }, p.text + " ",
+          p.key === "bachelor" ? el("button", { type: "button", class: "link", "data-cond": `${n}|${context}`, text: T("פירוט") }) : null));
+        return;
+      }
       notes.push(el("div", { class: `why ${p.level}` },
         // which course is studied in the same semester (guy, 2026-11-04: the line did not say)
         p.level === "soft" ? T("ידע קודם במקביל: ") + state.semesters[context].filter((x) => x !== n && open.some((e) => coursesIn(e).has(x))).join(", ") + " "
@@ -379,7 +393,7 @@ function chip(n, context) {
       : null));
   // the course numbers in the lines under the card jump to those courses (guy, 2026-11-04)
   notes.forEach(linkNumsIn);
-  node.append(head, el("div", { class: "chip-tags" }, tags), ...notes);
+  node.append(head, el("div", { class: "chip-tags" }, tags), ...(paperBox ? [paperBox] : []), ...notes);
   // what a screen reader says on reaching the card: number, name, credits and tags (not the buttons in it)
   if (!placed) node.setAttribute("aria-label", [n, courseName(n), ...tags.filter((t) => t.tagName === "SPAN").map((t) => t.textContent)].join(", "));
   return node;

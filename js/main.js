@@ -6,7 +6,8 @@
 // ---------- fields and programs ----------
 
 // the field list and the degrees of the chosen field (guy, 2026-11-03): a degree is in every field it names
-const FIELD_ORDER = ["פיסיקה", "כימיה", "מדעי החיים", "מדעי כדור הארץ", "מדעי הטבע"];  // natural sciences last (guy, 2026-11-04)
+// natural sciences last of the sciences (guy, 2026-11-04); cultural studies, the first master's degree, after them (m06, 2026-11-26)
+const FIELD_ORDER = ["פיסיקה", "כימיה", "מדעי החיים", "מדעי כדור הארץ", "מדעי הטבע", "לימודי תרבות"];
 
 // the academic advisors link follows the chosen field, not the degree (guy, 2026-11-03); a field without one here
 // falls back to the program's own link (column "יועצים אקדמיים")
@@ -16,6 +17,7 @@ const FIELD_ADVISORS = {
   "כימיה": "https://academic.openu.ac.il/natural_sciences/chemistry/pages/counseling.aspx",
   "מדעי החיים": "https://academic.openu.ac.il/natural_sciences/life/pages/counseling.aspx",
   "מדעי כדור הארץ": "https://academic.openu.ac.il/natural_sciences/earth/pages/counseling.aspx",
+  "לימודי תרבות": "https://academic.openu.ac.il/arts/culture/pages/counseling.aspx",
 };
 
 function showAdvisors() {

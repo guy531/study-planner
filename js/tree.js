@@ -134,7 +134,15 @@ function renderTree() {
       });
       let progress = "";
       let finished = false;
-      if (isRequired(group)) {
+      // m06 (2026-11-26): the seminar papers, counted on the course cards; the remedial courses, the ticked ones
+      if (group.rule === "עבודות סמינריוניות") {
+        progress = `${plannedPapers().length}/${group.papers}`;
+        finished = plannedPapers().length >= group.papers;
+      } else if (group.rule === "לפי ועדת הקבלה") {
+        const ticked = remedialTicked();
+        progress = ticked.length ? `${ticked.filter(([it]) => it.courses && satisfied(it.courses, have)).length}/${ticked.length}` : "";
+        finished = !!ticked.length && ticked.every(([it]) => it.courses && satisfied(it.courses, have));
+      } else if (isRequired(group)) {
         const met = group.items.filter((it) => it.courses && satisfied(it.courses, have)).length;
         progress = `${met}/${group.items.length}`;
         finished = met === group.items.length;
@@ -145,7 +153,12 @@ function renderTree() {
       }
       // a required group of a single choice ("one of the 27 seminars") is not "all the items" (guy, 2026-10-31)
       const oneChoice = group.items.length === 1 && group.items[0].courses && (group.items[0].courses.or || group.items[0].courses.of);
-      const rule = group.rule === "חובת בחירה" ? T`חובת בחירה: ${choiceText(group) || T("לפי הרשימה")}`
+      const rule = group.rule === "עבודות סמינריוניות"
+        ? T`חובה: ${group.papers} עבודות סמינריוניות בקורסי הבחירה (${paperCredits()} נ"ז כל אחת). מסמנים "עבודה סמינריונית" בכרטיס של קורס שאפשר לכתוב בו עבודה: ${[...paperCourses()].join(", ")}.`
+        : group.rule === "לפי ועדת הקבלה" ? T("רק למי שוועדת הקבלה חייבה. סמנו ב\"רקע ודרישות\" את הקורסים שנדרשו ממך.")
+        : group.advisor ? (group.minCredits ? T`בחירה: לפחות ${group.minCredits} נ"ז מהרשימה` : T("בחירה: לפי מונה הקורסים")) +
+          T(". אפשר גם קורס אחר מהתואר הראשון או מתואר שני אחר, באישור יועץ: מחפשים אותו בחיפוש שבראש העץ.")
+        : group.rule === "חובת בחירה" ? T`חובת בחירה: ${choiceText(group) || T("לפי הרשימה")}`
         : group.rule === "כל הפריטים" ? (oneChoice ? T("חובה: אחד מהקורסים") : T("חובה: כל הפריטים"))
         // an elective list without its own minimum (M8: "completing the credits of section א"): the counters check it
         : !group.minCredits ? T("בחירה: להשלמת הנ\"ז של התואר (ראו המונים)")
@@ -175,7 +188,8 @@ function renderTree() {
         items);
     });
     return el("div", { class: "section" },
-      el("h3", { text: `${letterName(section.id)}. ${section.name}` }),
+      // a section with a letter, "ב. קורסי בחירה"; one without (m06's remedial studies) by its name alone
+      el("h3", { text: section.id.length === 1 ? `${letterName(section.id)}. ${section.name}` : section.name }),
       section.description ? el("div", { class: "desc", text: section.description }) : null,
       groups);
   }));

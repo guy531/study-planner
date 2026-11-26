@@ -101,6 +101,7 @@ function renderAll() {
   renderProblems();
   renderBackground();
   renderNeeds();
+  renderRemedial();
   renderSkills();
   renderStatus();
   renderMeters();
@@ -374,6 +375,22 @@ function renderSkills() {
   renderPrereq();
 }
 
+// the remedial courses the admission committee may require (m06, 2026-11-26): a box for each; a ticked one is
+// required of the student, and the tree and the steps say so
+function renderRemedial() {
+  const g = remedialGroup();
+  $("#remedial-card").hidden = !g;
+  if (!g) { $("#remedial").replaceChildren(); return; }
+  const have = new Set(plannedCourses());
+  $("#remedial").replaceChildren(
+    el("p", { class: "bg-title", text: g.name }),
+    el("p", { class: "need-line", text: T("רק אם ועדת הקבלה חייבה אותך בהם. סמנו את הקורסים שנדרשו ממך:") }),
+    ...g.items.map((it, i) => el("label", { class: "check" },
+      el("input", { type: "checkbox", "data-remedial": String(i), checked: (state.remedial || []).includes(String(i)) }),
+      el("span", {}, linkNums(typeof it.courses === "string" ? `${it.courses} ${courseName(it.courses)}` : `${it.label} (${plainCourses(it.courses)})`),
+        it.courses && satisfied(it.courses, have) ? el("span", { class: "muted", text: T(" · בתכנית") }) : null))));
+}
+
 // the card that holds both: hidden when neither has a line; folded to one line of ✓ once nothing is left to tick
 // (a background met by courses in the plan counts), and open again when something is. Only a change of that state
 // opens or folds it, so a student who opened or folded it by hand keeps it so
@@ -388,8 +405,11 @@ function renderPrereq() {
   const skills = SKILLS.filter((s) => $(`#skills [data-skill='${s.id}']`)).map((s) => (s.optional
     ? { text: hasSkill(s.id) ? T("פטור מאנגלית") : T("בלי פטור מאנגלית"), ok: true, bare: !hasSkill(s.id) }
     : { text: s.short, ok: hasSkill(s.id) }));
-  const all = [...bg, ...skills];
-  card.hidden = !all.length;
+  // the remedial courses: only the ticked ones say anything, ✓ once they are in the plan
+  const planned2 = new Set(plannedCourses());
+  const remedial = remedialTicked().map(([it]) => ({ text: typeof it.courses === "string" ? it.courses : it.label, ok: !!it.courses && satisfied(it.courses, planned2) }));
+  const all = [...remedial, ...bg, ...skills];
+  card.hidden = !all.length && !remedialGroup();
   $("#prereq-sum").textContent = all.map((x) => (x.bare ? x.text : `${x.ok ? "✓" : "○"} ${x.text}`)).join(" · ");
   const done = all.every((x) => x.ok);
   if (done !== prereqDone) card.open = !done;

@@ -207,7 +207,17 @@ function setupClicks() {
     const r = e.currentTarget.getBoundingClientRect();
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) e.currentTarget.close();
   }));
+  // the seminar paper box on a card (m06): its own change, and a click on it does not pick the card
+  document.addEventListener("change", (e) => {
+    const box = e.target.closest("[data-paper]");
+    if (!box) return;
+    const n = box.dataset.paper;
+    state.papers = box.checked ? [...new Set([...(state.papers || []), n])] : (state.papers || []).filter((x) => x !== n);
+    save(); render();
+    announce(box.checked ? T`סומנה עבודה סמינריונית ב-${n}` : T`בוטלה העבודה הסמינריונית ב-${n}`);
+  });
   document.addEventListener("click", (e) => {
+    if (e.target.closest(".paper-box")) return;
     if (e.target.closest("#show-problem, .show-problem")) {
       const bad = [...new Set(problems.filter((x) => x.level === "bad").map((x) => x.n))];
       showInTurn(bad.length ? bad : knowledgeOnly());
@@ -473,6 +483,13 @@ function setupControls() {
     const codes = fillPrograms(e.target.value);
     if (codes.includes(program.code)) { $("#program").value = program.code; showAdvisors(); }
     else selectProgram(codes[0]);
+  });
+  // the remedial courses the admission committee requires (m06): a box per item in "רקע ודרישות"
+  $("#remedial").addEventListener("change", (e) => {
+    const i = e.target.dataset.remedial;
+    if (i === undefined) return;
+    state.remedial = e.target.checked ? [...new Set([...(state.remedial || []), i])] : (state.remedial || []).filter((x) => x !== i);
+    save(); render();
   });
   $("#skills").addEventListener("change", (e) => {
     const id = e.target.dataset.skill;

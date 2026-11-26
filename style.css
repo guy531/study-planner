@@ -18,6 +18,7 @@
   --gone: #8a8f8c;
   --chip: #f9f8f5;
   --find: #d9a400; --find-soft: #fff3c4; /* Ctrl+F: what was found, yellow like a browser's find */
+  --advisor: #5b3f8c; --advisor-soft: #ece6f5; /* "דרוש אישור יועץ" (m06): information, not a problem, so not red or orange */
   --shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 2px 8px rgb(0 0 0 / 4%);
   color-scheme: light;
 }
@@ -26,6 +27,7 @@
   --line: #353e3b; --accent: #6fb3bb; --on-accent: #151918; --accent-soft: #1f3638; --done: #7cc28a; --done-soft: #1f3324;
   --warn: #e0a85c; --warn-soft: #3a2d1b; --bad: #f08a80; --bad-soft: #3d1f1c; --ou-blue: #e6ebe8; --gone: #7b827f; --chip: #222927;
   --find: #e6c34a; --find-soft: #3b3417;
+  --advisor: #c6b3ea; --advisor-soft: #2d2540;
   --shadow: 0 1px 2px rgb(0 0 0 / 30%);
   color-scheme: dark;
 }
@@ -473,6 +475,13 @@ button.history:disabled:hover { border-color: var(--line); }
 /* both say something about the course, not something to do: the same gray (guy, 2026-11-04) */
 .tag.seminar, .tag.content-english { background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); }
 .tag.own-broadening { background: var(--surface-2); color: var(--ink); border: 1px dashed var(--line); }
+/* m06 (2026-11-26): a course that needs an advisor's approval; a gray note on a bachelor's course in a master's degree;
+   the seminar paper box on a card */
+.tag.advisor { background: var(--advisor-soft); color: var(--advisor); border: 1px solid var(--advisor); }
+.tag.info { background: var(--surface-2); color: var(--muted); }
+.chip .why.info { color: var(--muted); }
+.chip .paper-box { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 0.85em; color: var(--ink); cursor: pointer; width: fit-content; }
+.chip .paper-box input { margin: 0; }
 .chip .why.soft { color: var(--muted); }
 /* row 3: the notes */
 .chip .why { font-size: 0.78rem; line-height: 1.35; }

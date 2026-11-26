@@ -5,7 +5,7 @@
 // The whole plan goes into the link itself (after #, so it never reaches any server): whoever opens the link
 // sees the same plan. No accounts and no storage are needed, which suits a static site
 function encodePlan() {
-  const plan = { p: state.program, s: state.start, d: state.done, m: state.semesters, x: state.extra, b: state.background || [], k: state.skills || [], l: state.locked || [], o: state.blocked || [] };
+  const plan = { p: state.program, s: state.start, d: state.done, m: state.semesters, x: state.extra, b: state.background || [], k: state.skills || [], l: state.locked || [], o: state.blocked || [], w: state.papers || [], r: state.remedial || [] };
   const bytes = new TextEncoder().encode(JSON.stringify(plan));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
@@ -17,7 +17,7 @@ function decodePlan(text) {
   const list = (v) => (Array.isArray(v) ? v.filter((n) => typeof n === "string") : []);
   if (!DATA.programs[p.p] || !/^\d{4}[אבג]$/.test(p.s) || !Array.isArray(p.m)) throw new Error("bad plan");
   const blocked = Array.isArray(p.o) ? p.o.filter((i) => Number.isInteger(i) && i >= 0 && i < p.m.length) : [];
-  return fromYearStart({ program: p.p, start: p.s, done: list(p.d), semesters: p.m.map(list), extra: list(p.x), background: list(p.b), skills: list(p.k), locked: list(p.l), blocked });
+  return fromYearStart({ program: p.p, start: p.s, done: list(p.d), semesters: p.m.map(list), extra: list(p.x), background: list(p.b), skills: list(p.k), locked: list(p.l), blocked, papers: list(p.w), remedial: list(p.r) });
 }
 
 // "התכנית עוד לא גמורה: נשארו N צעדים" and the steps, for the print and share windows (guy, 2026-11-03)

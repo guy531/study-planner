@@ -57,6 +57,7 @@ function buildPrint() {
   // what is missing, not only that something is: "חסר ידע קודם: 20125 או (20113 וגם 20114), או ..."
   const problemLine = (p) => {
     if (p.key === "prior") return el("div", { text: priorText(p.prior) });
+    if (p.text) return el("div", { text: p.text }); // a rule of the program, or a bachelor's course in a master's (m06)
     const open = p.parts.filter((e) => !satisfied(e, p.have));
     const same = new Set(state.semesters[p.i]);
     // a part met in the same semester is not missing: it gets a line of its own (it read as missing, guy's PDF)
@@ -86,6 +87,9 @@ function buildPrint() {
     if (c.offered === false && i !== "done") remarks.push(T("לא מוצע עוד"));
     if (c.notYet && i !== "done") remarks.push(T("עוד לא מוצע"));
     if (overlapLine(n)) remarks.push(overlapLine(n).text);
+    // m06: a seminar paper in this course, and a course that needs an advisor's approval
+    if (canPaper(n) && (state.papers || []).includes(n)) remarks.push(T`עבודה סמינריונית (${paperCredits()} נ"ז)`);
+    if (needsAdvisor(n)) remarks.push(T("דרוש אישור יועץ"));
     if (backgroundFor(n)) remarks.push(onlyWithoutBackground(backgroundFor(n)));
     if (prepNote(n, i)) remarks.push(prepNote(n, i));
     const cv = typeof i === "number" ? condsAt(n, i) : c;
@@ -178,7 +182,8 @@ function buildPrint() {
       el("br"), ...APPROVAL()]
     : [el("strong", { text: T("טיוטה: התכנית כוללת את כל דרישות התואר, אבל אינה מאושרת.") }), " ", ...approvalFinal()]));
   const summary = el("div", { class: "summary" },
-    el("div", {}, el("h3", { text: T("נקודות זכות") }), creditsTable),
+    // m06 counts courses and papers, not credits: "מונים" (2026-11-26)
+    el("div", {}, el("h3", { text: (program.counters || []).some((m) => ["courses", "papers"].includes(m.kind)) ? T("מונים") : T("נקודות זכות") }), creditsTable),
     el("div", {},
       el("h3", { text: T("עוד חסר לתואר") }),
       todo.length

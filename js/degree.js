@@ -50,7 +50,12 @@ function inCounter(n, field) {
   const listed = new Set();
   program.sections.filter((s) => ids.includes(s.id))
     .forEach((s) => s.groups.forEach((g) => g.items.forEach((it) => it.courses && coursesIn(it.courses, listed))));
-  if (!listed.has(n)) return false;
+  // a course outside the program's lists counts, with an advisor's approval, in the section of the group that takes
+  // such courses (m06's ד, 2026-11-26)
+  if (!listed.has(n)) {
+    const adv = advisorGroup();
+    return !!adv && program.sections.some((s) => ids.includes(s.id) && s.groups.includes(adv)) && !programCourses().has(n) && !!DATA.courses[n];
+  }
   // a course that a required group of another section uses counts there, not here too (CC, 2026-11-03: 20320 is a
   // physics elective, and with 20955 the quantum requirement of section ג)
   const have = new Set(plannedCourses());
@@ -134,7 +139,10 @@ function groupCredits(group) {
 // student's field. A program's own extra courses (22006 in 15, OJ, OH) are only in its own item, with a tag
 const BROADENING_LINK = "https://www3.openu.ac.il/ouweb/owal/yed.marchiv_daat";
 
-const isScience = (p) => (p.fields || []).some((f) => FIELD_ORDER.includes(f));
+// the science fields (not FIELD_ORDER, which since m06 also has "לימודי תרבות")
+const SCIENCE_FIELDS = new Set(["פיסיקה", "כימיה", "מדעי החיים", "מדעי כדור הארץ", "מדעי הטבע"]);
+
+const isScience = (p) => (p.fields || []).some((f) => SCIENCE_FIELDS.has(f));
 
 const broadeningCourses = (p = program) => (DATA.broadening || []).filter((b) => !(isScience(p) && b.part === "מדעים")).map((b) => b.n);
 
@@ -172,7 +180,8 @@ function broadeningParts(courses, list, where) {
 
 // the shared list under "מחוץ לתואר שלך", unless the program has a broadening item of its own (then it is in the tree)
 function otherLists() {
-  if (broadeningItems().length || !(DATA.broadening || []).length) return [];
+  // not in a master's degree: the list and its note are about a bachelor's degree (m06)
+  if (isMaster() || broadeningItems().length || !(DATA.broadening || []).length) return [];
   return [["broadening", { courses: broadeningCourses() }]];
 }
 
@@ -306,7 +315,11 @@ function creditTotals() {
 
 // one counter: the sum of its field, with at most so many credits from a narrower field
 function counterRow(m, have, sum) {
+  // m06 (2026-11-26): a count of courses (a course that counts nothing, as "not together", is not counted), or of
+  // the seminar papers in the plan
+  if (m.kind === "papers") return [m.label, plannedPapers().length, m.min, m.phrase || m.label, m];
   const inIt = have.filter((n) => inCounter(n, m.field));
+  if (m.kind === "courses") return [m.label, inIt.filter((n) => counted(n) > 0).length, m.min, m.phrase || m.label, m];
   let value = sum(inIt, m.kind);
   if (m.capField && m.cap != null) {
     const capped = sum(inIt.filter((n) => inCounter(n, m.capField)), m.kind);
@@ -401,6 +414,15 @@ function degreeGaps() {
   const have = new Set(plannedCourses());
   const gaps = [];
   program.sections.forEach((section) => section.groups.forEach((group) => {
+    // the remedial courses the admission committee requires of this student (m06): required items, once ticked
+    if (group.rule === "לפי ועדת הקבלה") {
+      remedialTicked().forEach(([item, i]) => {
+        if (item.courses && !satisfied(item.courses, have)) gaps.push({ kind: "item", text: typeof item.courses === "string" ? `${item.courses} ${item.label}` : `${item.label} (${shortPart(item.courses)})`, where: group.name, target: `item-${group.id}-${i}` });
+      });
+      return;
+    }
+    // the seminar papers: their counter says what is missing
+    if (group.rule === "עבודות סמינריוניות") return;
     if (isRequired(group)) {
       group.items.forEach((item, i) => {
         if (item.courses && !satisfied(item.courses, have)) {
@@ -424,7 +446,10 @@ function degreeGaps() {
     }
   }));
   creditTotals().forEach(([label, value, target, phrase, counter]) => {
-    if (target && value < target) gaps.push({ kind: "total", credits: target - value, text: T`${target - value} נ"ז ${phrase}`, label, counter });
+    if (!target || value >= target) return;
+    // a count of courses or of papers (m06) is not in credits: "עוד 9 קורסים"
+    const text = counter.kind === "courses" || counter.kind === "papers" ? T`עוד ${target - value} ${phrase}` : T`${target - value} נ"ז ${phrase}`;
+    gaps.push({ kind: "total", credits: target - value, text, label, counter });
   });
   creditCaps().forEach(([label, value, max, phrase, counter]) => {
     if (value > max) gaps.push({ kind: "cap", credits: value - max, text: T`${value} נ"ז ${phrase}, ומותר לכל היותר ${max}`, label, counter });
@@ -454,8 +479,32 @@ function planSteps() {
   if (groups.some((g) => !isRequired(g) && g.minCredits)) {
     steps.push(credits.length ? { done: false, text: T("לבחור קורסי בחירה"), subs: credits } : { done: true, text: T("קורסי הבחירה") });
   }
-  const totals = gaps.filter((g) => g.kind === "total");
-  steps.push(totals.length
+  const counts = (kind) => gaps.filter((g) => g.kind === "total" && g.counter.kind === kind);
+  const totals = gaps.filter((g) => g.kind === "total" && !["courses", "papers"].includes(g.counter.kind));
+  const counterOf = (kind) => (program.counters || []).find((m) => m.kind === kind && m.min);
+  // m06: the number of courses, and the seminar papers (with any paper ticked too early)
+  if (counterOf("courses")) {
+    const m = counterOf("courses"), left = counts("courses");
+    steps.push(left.length ? { done: false, text: T`ללמוד ${m.min} ${m.phrase}`, subs: left } : { done: true, text: T`${m.min} ${m.phrase} בתכנית` });
+  }
+  if (counterOf("papers")) {
+    const m = counterOf("papers"), left = counts("papers");
+    const early = problems.filter((x) => x.key === "paper");
+    steps.push(left.length || early.length
+      ? { done: false, text: T`לכתוב ${m.min} ${m.phrase}`,
+        detail: [T`בתכנית: ${plannedPapers().length} מתוך ${m.min}. מסמנים "עבודה סמינריונית" בכרטיס של קורס בחירה שאפשר לכתוב בו עבודה.`,
+          early.length ? T`מוקדמת מדי: ${early.map((x) => x.n).join(", ")}.` : ""].filter(Boolean).join(" ") }
+      : { done: true, text: T`${m.min} ${m.phrase} בתכנית` });
+  }
+  // m06: the core courses within two years of the start
+  const deadlineGroup = allGroups().find((g) => g.years);
+  if (deadlineGroup && state.semesters.some((x) => x.length)) {
+    const late = [...new Set(problems.filter((x) => x.key === "deadline").map((x) => x.n))];
+    steps.push(late.length ? { done: false, text: T`לסיים את ${deadlineGroup.name} בתוך ${deadlineGroup.years} שנים מתחילת הלימודים`, detail: T`מאוחר מדי: ${late.join(", ")}.` }
+      : { done: true, text: T`${deadlineGroup.name} בתוך ${deadlineGroup.years} שנים מתחילת הלימודים` });
+  }
+  // a program with credit counters (not m06, whose page gives no total)
+  if (program.counters.some((m) => !["courses", "papers"].includes(m.kind) && m.max == null)) steps.push(totals.length
     ? { done: false, text: T("להשלים נ\"ז"), subs: totals, hint: T("נ\"ז שחסרים בסך הכול אפשר להשלים גם בקורסי בחירה חופשית מכל תחום."),
       hintLink: { href: FREE_CHOICE_PAGE, text: T("רשימת הקורסים ↗") } }
     : { done: true, text: T("כל הנ\"ז שהתואר דורש") });
@@ -468,7 +517,7 @@ function planSteps() {
   }
   // only what stops a registration: admission conditions and prior credits. Missing required knowledge does not
   // (one may register without it), so it is a note beside the steps, not a step (guy, 2026-11-04)
-  const open = new Set(problems.filter((x) => x.level === "bad").map((x) => x.n)).size;
+  const open = new Set(problems.filter((x) => x.level === "bad" && !RULE_KEYS.has(x.key)).map((x) => x.n)).size;
   // only with courses in the semesters: an empty plan does not "meet every condition" (guy, 2026-11-03)
   if (open) steps.push({ done: false, text: open === 1 ? T("לתקן קורס 1 שחסרים לו תנאי קבלה") : T`לתקן ${open} קורסים שחסרים להם תנאי קבלה`, problems: true });
   else if (state.semesters.some((x) => x.length)) steps.push({ done: true, text: T("כל הקורסים עומדים בתנאי הקבלה שלהם") });
@@ -476,7 +525,8 @@ function planSteps() {
   const planned = new Set(plannedCourses());
   const bg = (program.background || []).filter((b) => !(state.background || []).includes(b.id) && !satisfied(b.courses, planned));
   // English / library: also those the degree itself asks for, with no course yet (guy, 2026-11-04)
-  const openSkills = askedSkills().filter((sk) => !hasSkill(sk.id) && !sk.optional);
+  // in a master's degree the English box is only what the courses of the bachelor's degree ask for, like the library
+  const openSkills = askedSkills().filter((sk) => !hasSkill(sk.id) && (!sk.optional || isMaster()));
   if (bg.length || openSkills.length) {
     steps.push({ done: false, text: T("לסמן את \"רקע ודרישות\""), target: "prereq-card",
       detail: [...bg.map((b) => T`${backgroundWhat(b)}, או ${plainCourses(b.courses)} בתכנית`), ...openSkills.map((sk) => sk.short)].join(" · ") });
@@ -485,7 +535,7 @@ function planSteps() {
   }
   // without the exemption: meeting the English requirements of the degree, a step of its own (guy, 2026-11-04)
   const english = SKILLS.find((sk) => sk.optional);
-  if (!hasSkill(english.id) && askedSkills().includes(english)) {
+  if (!isMaster() && !hasSkill(english.id) && askedSkills().includes(english)) {
     const need = skillNeeds().find((x) => x.skill === english);
     steps.push({ done: false, text: T("לעמוד בדרישות האנגלית של התואר"), target: "prereq-card",
       detail: need ? T`נדרש לפני ${semesterLabel(semesterIds()[need.courses[0].i])}, בשביל ${fewCourses(need.courses.map((x) => x.n))}. אם יש לך פטור מקורסי שפה, סמנו אותו.`
@@ -494,7 +544,7 @@ function planSteps() {
   // with the exemption from the English language courses ticked: two academic content courses in English, from the
   // program itself (guy, 2026-11-04; CHE: courses of the student's regular program). The other English levels have
   // rules of their own, not built yet
-  if (hasSkill("english")) {
+  if (!isMaster() && hasSkill("english")) {
     const all = [...contentCourses()];
     const taken = all.filter((n) => plannedCourses().includes(n));
     steps.push(taken.length >= CONTENT_NEEDED
@@ -523,3 +573,141 @@ function admissionLine() {
   const list = [...bad].map(([n, tags]) => `${n} (${tags.join(", ")})`).join(", ");
   return el("p", {}, mk(false), " ", bad.size === 1 ? T`קורס 1 לא עומד בתנאי הקבלה: ${list}` : T`${bad.size} קורסים לא עומדים בתנאי הקבלה: ${list}`);
 }
+
+// ---------- a master's degree (m06, 2026-11-26) ----------
+// The master's degree in cultural studies, in two programs (with and without a thesis). New in it: remedial courses
+// the admission committee may require, seminar papers written inside elective courses, core courses to finish within
+// two years, courses outside the program's lists with an advisor's approval, and courses of the bachelor's degree
+// whose conditions speak of a bachelor's degree the tool cannot see
+
+const isMaster = (p = program) => !!p && p.level === "תואר שני";
+
+const allGroups = () => program.sections.flatMap((s) => s.groups);
+
+// a course of a bachelor's degree (a level of one: פתיחה, רגילה, מתקדמת...), not one of the master's degree itself
+const bachelorCourse = (n) => { const c = DATA.courses[n]; return !!(c && c.level && !/תואר שני/.test(c.level)); };
+
+// ---- remedial courses ("לפי ועדת הקבלה"): required only of a student the admission committee sent to them; the
+// student ticks them in "רקע ודרישות"
+
+const remedialGroup = () => allGroups().find((g) => g.rule === "לפי ועדת הקבלה");
+
+// the remedial items the student ticked, as [item, index]
+function remedialTicked() {
+  const g = remedialGroup();
+  return g ? g.items.map((it, i) => [it, i]).filter(([, i]) => (state.remedial || []).includes(String(i))) : [];
+}
+
+function remedialCourses() {
+  const g = remedialGroup(), set = new Set();
+  if (g) g.items.forEach((it) => it.courses && coursesIn(it.courses, set));
+  return set;
+}
+
+// ---- seminar papers ("עבודות סמינריוניות"): written inside the courses of one group (m06: two, in the electives of
+// ב), only in a course whose page says a paper can be written in it. The student ticks the course's card
+
+const paperGroup = () => allGroups().find((g) => g.rule === "עבודות סמינריוניות");
+
+function paperCourses() {
+  const g = paperGroup(), set = new Set();
+  const of = g && allGroups().find((x) => x.id === g.of);
+  if (of) of.items.forEach((it) => it.courses && coursesIn(it.courses, set));
+  return new Set([...set].filter((n) => DATA.courses[n] && ["כן", "חובה"].includes(DATA.courses[n].seminar)));
+}
+
+const canPaper = (n) => !!paperGroup() && paperCourses().has(n);
+
+// the papers in the plan: ticked, in a course that can have one and is in the plan
+const plannedPapers = () => (state.papers || []).filter((n) => canPaper(n) && locationOf(n) !== null);
+
+// the credits of one paper: the group's credits shared by its papers (m06: 4 for two, an inference; 12437 says a
+// paper gives 2 more)
+function paperCredits() {
+  const g = paperGroup();
+  return g && g.papers && g.minCredits ? g.minCredits / g.papers : 0;
+}
+
+// when a paper may be written (m06: "after completing 4 courses, at least 2 required and one elective"): checked
+// with the courses up to the paper's semester, that one included (an inference: the paper is written as the course
+// ends, so the course itself and the others of its semester are done by then)
+const PAPER_AFTER = { courses: 4, required: 2, elective: 1 };
+
+function paperTooEarly(n, i) {
+  const g = paperGroup();
+  const of = g && allGroups().find((x) => x.id === g.of);
+  const remedial = remedialCourses();
+  const upTo = i === "done" ? state.done : [...state.done, ...state.semesters.slice(0, i + 1).flat()];
+  const before = upTo.filter((x) => !remedial.has(x));
+  const required = new Set(), elective = new Set();
+  allGroups().filter(isRequired).forEach((x) => x.items.forEach((it) => it.courses && coursesIn(it.courses, required)));
+  if (of) of.items.forEach((it) => it.courses && coursesIn(it.courses, elective));
+  const counts = { courses: before.length, required: before.filter((x) => required.has(x)).length, elective: before.filter((x) => elective.has(x)).length };
+  return counts.courses < PAPER_AFTER.courses || counts.required < PAPER_AFTER.required || counts.elective < PAPER_AFTER.elective ? counts : null;
+}
+
+// ---- courses outside the program's lists, with an advisor's approval: a group marked "באישור יועץ" takes them
+// (m06's section ד), and an item can need the approval itself (10855)
+
+const advisorGroup = () => allGroups().find((g) => g.advisor);
+
+function advisorItemCourses() {
+  const set = new Set();
+  allGroups().forEach((g) => g.items.forEach((it) => it.advisor && it.courses && coursesIn(it.courses, set)));
+  return set;
+}
+
+// does course n need an advisor's approval in this program: an item that says so, or any course outside the lists
+// while a group takes such courses
+const needsAdvisor = (n) => advisorItemCourses().has(n) || (!!advisorGroup() && !!DATA.courses[n] && !programCourses().has(n));
+
+// ---- the problems a master's program adds to the plan, beside the courses' own conditions
+
+function programProblems() {
+  const ids = semesterIds();
+  const found = [];
+  const base = (n, i) => ({ n, i, semester: ids[i], have: new Set(), parts: [], missing: new Set(), choices: [] });
+  // remedial courses first: no program course before they are done, except one beside the last remedial course
+  // ("סטודנטים שנותר להם קורס השלמה אחד בלבד... יוכלו ללמוד, במקביל לקורס ההשלמה, קורס אחד מתוך התכנית")
+  const remedial = remedialCourses();
+  if (remedial.size) {
+    const at = []; // [course, semester] of every placed remedial course
+    state.semesters.forEach((list, i) => list.forEach((n) => { if (remedial.has(n)) at.push([n, i]); }));
+    state.semesters.forEach((list, i) => {
+      const left = at.filter(([, k]) => k >= i);
+      if (!left.length) return;
+      const own = list.filter((n) => !remedial.has(n));
+      // one remedial course left, in this very semester: the first program course beside it is allowed
+      const allowed = left.length === 1 && left[0][1] === i ? 1 : 0;
+      own.slice(allowed).forEach((n) => found.push({ ...base(n, i), key: "remedial", level: "bad", tag: T("לפני סיום ההשלמות"),
+        label: T("לימודי השלמה"),
+        text: T`קודם מסיימים את קורסי ההשלמה (${left.map(([x, k]) => `${x} ${semName(ids[k])}`).join(", ")}). רק קורס אחד מהתכנית מותר במקביל לקורס ההשלמה האחרון.` }));
+    });
+  }
+  // the core courses within so many years of the start of the studies (m06: two years). The start: the first
+  // semester with a program course, not a remedial one (an inference, as the page says of the 7 years)
+  const first = state.semesters.findIndex((list) => list.some((n) => !remedial.has(n)));
+  if (first !== -1) {
+    allGroups().filter((g) => g.years).forEach((g) => {
+      const inGroup = new Set();
+      g.items.forEach((it) => it.courses && coursesIn(it.courses, inGroup));
+      const last = first + g.years * 3 - 1;
+      state.semesters.forEach((list, i) => list.forEach((n) => {
+        if (i > last && inGroup.has(n)) found.push({ ...base(n, i), key: "deadline", level: "bad", tag: T("אחרי המועד"), label: g.name,
+          text: T`את ${g.name} צריך לסיים בתוך ${g.years} שנים מתחילת הלימודים, כלומר עד ${semesterLabel(ids[last])}.` });
+      }));
+    });
+  }
+  // a seminar paper before the student may write one
+  (state.papers || []).filter(canPaper).forEach((n) => {
+    const i = locationOf(n);
+    if (typeof i !== "number") return;
+    const counts = paperTooEarly(n, i);
+    if (counts) found.push({ ...base(n, i), key: "paper", level: "bad", tag: T("עבודה סמינריונית מוקדמת מדי"), label: T("עבודה סמינריונית"),
+      text: T`עבודה סמינריונית כותבים אחרי ${PAPER_AFTER.courses} קורסים, ובהם לפחות ${PAPER_AFTER.required} קורסי חובה ו-${PAPER_AFTER.elective} קורס בחירה. עד הסמסטר הזה (כולל) יש ${counts.courses} קורסים: ${counts.required} חובה ו-${counts.elective} בחירה.` });
+  });
+  return found;
+}
+
+// the problems that are the program's own rules, not a course's conditions: steps of their own, not "תנאי קבלה"
+const RULE_KEYS = new Set(["paper", "deadline"]);

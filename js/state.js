@@ -47,7 +47,9 @@ const openGroups = new Set(); // finished (shrunk) groups the student opened
 // ---------- a new plan, and loading a saved one ----------
 
 function defaultState(code) {
-  return { program: code, start: "2027א", done: [], semesters: Array.from({ length: 9 }, () => []), extra: [], background: [], skills: [], locked: [], blocked: [] };
+  // papers: the courses the student writes a seminar paper in; remedial: the remedial courses the admission committee
+  // requires (the item indexes of the "לפי ועדת הקבלה" group). Both m06, 2026-11-26
+  return { program: code, start: "2027א", done: [], semesters: Array.from({ length: 9 }, () => []), extra: [], background: [], skills: [], locked: [], blocked: [], papers: [], remedial: [] };
 }
 
 // the plan always starts in semester א of a year (guy, 2026-10-31); a student who starts later blocks the semesters
@@ -68,7 +70,7 @@ function load(code) {
     const saved = JSON.parse(localStorage.getItem(`${STORE_KEY}:${code}`));
     if (saved && Array.isArray(saved.semesters)) {
       saved.semesters = saved.semesters.map((s) => s.filter((n) => !n.startsWith("slot:"))); // slot cards are gone
-      return fromYearStart({ background: [], skills: [], locked: [], blocked: [], ...saved });
+      return fromYearStart({ background: [], skills: [], locked: [], blocked: [], papers: [], remedial: [], ...saved });
     }
   } catch (e) { /* storage unavailable - start fresh */ }
   return defaultState(code);

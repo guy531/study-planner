@@ -154,7 +154,9 @@ function planAutoFill(years) {
     add(choose(latestConds(n).required));
   });
   const items = program.sections.flatMap((s) => s.groups.filter((g) => g.rule === "כל הפריטים")
-    .flatMap((g) => g.items.filter((it) => it.courses && !isLongList(it.courses))));
+    .flatMap((g) => g.items.filter((it) => it.courses && !isLongList(it.courses))))
+    // the remedial courses the student ticked (m06): required of this student
+    .concat(remedialTicked().map(([it]) => it).filter((it) => it.courses));
   items.forEach((it) => add(choose(it.courses)));
   // then drop what nothing needs any more (guy, 2026-11-04: in KS the item took 20125, and 20497's required
   // knowledge, 20113 + 20114 only, brought those too, so 20125 was there for nothing): a course goes when every
@@ -207,10 +209,18 @@ function planAutoFill(years) {
   // 4-5. one full scheduling run. parallel = false: required knowledge too must come in an earlier semester;
   // parallel = true: it may be in the same semester (as the recommended plan does with 20215 and 20406)
   const run = (parallel) => {
+    // m06: the remedial courses come before every program course (the one course allowed beside the last remedial
+    // one is left to the student)
+    const remedial = remedialCourses();
+    const remedialAll = [...remedial].filter((x) => toPlace.has(x) || state.semesters.flat().includes(x));
     const fitsAt = (n, i, plan, same = parallel) => {
       if (isBlockedSemester(i)) return false; // a semester the student blocked
       const c = condsFor(n, idsFor(i + 1)[i]);
       if (!c) return true;
+      if (remedialAll.length && !remedial.has(n) && !remedialAll.every((x) => state.done.includes(x) || plan.slice(0, i).some((s) => s.includes(x)))) return false;
+      // a course of the bachelor's degree in a master's program: its conditions are only a note there (findProblems)
+      if (isMaster() && bachelorCourse(n)) return !(c.semesters.length && !c.semesters.includes(idsFor(i + 1)[i].slice(4)))
+        && !afterLastOffer(c, idsFor(i + 1)[i]) && !beforeFirstOffer(c, idsFor(i + 1)[i]);
       const real = new Set(state.done);
       plan.slice(0, i).forEach((x) => x.forEach((y) => real.add(y)));
       const have = new Set([...base, ...real]);
